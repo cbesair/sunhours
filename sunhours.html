@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wetter & Sonne Verlauf</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f6;">
+
+<div id="wetter-widget">
+
+    <!-- Überschrift -->
+    <div class="ww-header">
+        <div class="ww-title" id="ww-title">🌤️ Wetter &amp; Sonnenschein</div>
+        <div class="ww-subtitle" id="ww-subtitle"></div>
+    </div>
+
+    <!-- Eingabe -->
+    <div class="ww-input-row">
+        <input type="text" id="ww-city" placeholder="Stadt eingeben" aria-label="Stadtname" value="Lustenau" />
+        <button id="ww-btn" onclick="wwFetch()">Aktualisieren</button>
+    </div>
+
+    <div id="ww-loading" class="ww-msg ww-loading" role="status">Lade Daten…</div>
+    <div id="ww-error"   class="ww-msg ww-error"   role="alert"></div>
+
+    <!-- Karte + Karten nebeneinander -->
+    <div class="ww-top-row">
+        <div id="ww-map" class="ww-map"></div>
+        <div id="ww-grid" class="ww-grid"></div>
+    </div>
+
+    <!-- Diagramm -->
+    <div class="ww-chart-wrap">
+        <canvas id="ww-chart"></canvas>
+    </div>
+
+    <p class="ww-source">
+        Wetterdaten: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo API</a> &middot;
+        Karte: <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>
+    </p>
+
+</div>
+
+<style>
+#wetter-widget {
+    all: initial;
+    display: block;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    color: #333;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 14px;
+    padding: 24px;
+    box-sizing: border-box;
+    max-width: 2000px;
+    margin: 2rem auto;
+}
+
+#wetter-widget * { box-sizing: border-box; }
+
+/* Überschrift */
+.ww-header {
+    margin-bottom: 18px;
+}
+.ww-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: #1e293b;
+}
+.ww-subtitle {
+    font-size: 13px;
+    color: #6b7280;
+    margin-top: 2px;
+    min-height: 18px;
+}
+
+/* Eingabe */
+.ww-input-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+}
+.ww-input-row input[type="text"] {
+    flex: 1;
+    min-width: 140px;
+    padding: 10px 14px;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    font-size: 15px;
+    font-family: inherit;
+    color: #333;
+    background: #fff;
+    outline: none;
+    transition: border-color 0.2s;
+}
+.ww-input-row input[type="text"]:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.15);
+}
+.ww-input-row button {
+    padding: 10px 22px;
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.2s;
+    white-space: nowrap;
+}
+.ww-input-row button:hover    { background: #1d4ed8; }
+.ww-input-row button:disabled { background: #93c5fd; cursor: not-allowed; }
+
+/* Meldungen */
+.ww-msg {
+    display: none;
+    text-align: center;
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 16px;
+    font-size: 14px;
+}
+.ww-loading { background: #f3f4f6; color: #6b7280; }
+.ww-error   { background: #fef2f2; color: #b91c1c; }
+
+/* Karte + Tageskarten nebeneinander */
+.ww-top-row {
+    display: flex;
+    gap: 16px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+}
+.ww-map {
+    width: 220px;
+    min-width: 180px;
+    height: 200px;
+    border-radius: 10px;
+    border: 1px solid #e5e7eb;
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+/* Tageskarten */
+.ww-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 10px;
+    align-content: start;
+}
+.ww-card {
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 12px 8px;
+    text-align: center;
+}
+.ww-card h3 {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 500;
+    color: #6b7280;
+    font-family: inherit;
+}
+.ww-stat {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 4px;
+}
+.ww-val  { font-size: 15px; font-weight: 700; }
+.ww-lbl  { font-size: 11px; color: #9ca3af; }
+.ww-sun  { color: #d97706; }
+.ww-temp { color: #dc2626; }
+
+/* Diagramm */
+.ww-chart-wrap {
+    position: relative;
+    height: 260px;
+    width: 100%;
+    margin-bottom: 16px;
+}
+
+/* Quelle */
+.ww-source {
+    font-size: 12px;
+    color: #9ca3af;
+    text-align: center;
+    border-top: 1px solid #f3f4f6;
+    padding-top: 12px;
+    margin: 0;
+}
+.ww-source a { color: #2563eb; text-decoration: none; }
+.ww-source a:hover { text-decoration: underline; }
+</style>
+
+<script>
+(function () {
+    const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+    const WX_URL  = 'https://api.open-meteo.com/v1/forecast';
+    let wwChart = null;
+    let wwMap   = null;
+    let wwMarker = null;
+
+    function fmtDate(d) { return d.toISOString().split('T')[0]; }
+
+    function showLoading(show) {
+        document.getElementById('ww-loading').style.display = show ? 'block' : 'none';
+    }
+    function showError(msg) {
+        const el = document.getElementById('ww-error');
+        if (msg) { el.textContent = msg; el.style.display = 'block'; }
+        else      { el.style.display = 'none'; }
+    }
+
+    function updateHeader(cityName, lat, lon) {
+        const today = new Date();
+        const dateStr = today.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        document.getElementById('ww-title').textContent = '🌤️ Wetter & Sonnenschein – ' + cityName;
+        document.getElementById('ww-subtitle').textContent = dateStr + '  ·  ' + lat.toFixed(4) + '° N, ' + lon.toFixed(4) + '° E';
+    }
+
+    function updateMap(lat, lon, cityName) {
+        if (!wwMap) {
+            wwMap = L.map('ww-map', { zoomControl: true, attributionControl: false });
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 14
+            }).addTo(wwMap);
+        }
+        wwMap.setView([lat, lon], 11);
+        if (wwMarker) wwMarker.remove();
+        wwMarker = L.marker([lat, lon])
+            .addTo(wwMap)
+            .bindPopup('<strong>' + cityName + '</strong>')
+            .openPopup();
+    }
+
+    window.wwFetch = async function () {
+        const city = document.getElementById('ww-city').value.trim();
+        const btn  = document.getElementById('ww-btn');
+        if (!city) { showError('Bitte eine Stadt eingeben.'); return; }
+
+        btn.disabled    = true;
+        btn.textContent = '…';
+        showLoading(true);
+        showError(null);
+        document.getElementById('ww-grid').innerHTML = '';
+
+        try {
+            // Geocoding
+            const geoRes  = await fetch(`${GEO_URL}?name=${encodeURIComponent(city)}&count=1&language=de&format=json`);
+            const geoData = await geoRes.json();
+            if (!geoData.results?.length) throw new Error('Stadt nicht gefunden.');
+
+            const { latitude, longitude, name, admin1, country } = geoData.results[0];
+            const displayName = [name, admin1, country].filter(Boolean).join(', ');
+
+            // Header & Karte aktualisieren
+            updateHeader(displayName, latitude, longitude);
+            updateMap(latitude, longitude, displayName);
+
+            // Zeitraum
+            const today = new Date();
+            const start = new Date(today); start.setDate(start.getDate() - 2);
+            const end   = new Date(today); end.setDate(end.getDate() + 2);
+
+            // Wetterdaten
+            const wxUrl = `${WX_URL}?latitude=${latitude}&longitude=${longitude}`
+                        + `&start_date=${fmtDate(start)}&end_date=${fmtDate(end)}`
+                        + `&daily=sunshine_duration,temperature_2m_max&timezone=auto`;
+            const wxRes  = await fetch(wxUrl);
+            const wxData = await wxRes.json();
+            if (wxData.error) throw new Error('Fehler beim Laden der Wetterdaten.');
+
+            const times    = wxData.daily.time;
+            const sunRaw   = wxData.daily.sunshine_duration  || [];
+            const tempRaw  = wxData.daily.temperature_2m_max || [];
+
+            const labels   = times.map(t =>
+                new Date(t).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })
+            );
+            const sunHours = sunRaw.map(s  => s    !== null ? parseFloat((s / 3600).toFixed(1)) : 0);
+            const temps    = tempRaw.map(t => t    !== null ? parseFloat(parseFloat(t).toFixed(1)) : 0);
+
+            buildCards(labels, sunHours, temps);
+            buildChart(labels, sunHours, temps);
+
+        } catch (err) {
+            showError(err.message || 'Unbekannter Fehler.');
+        } finally {
+            btn.disabled    = false;
+            btn.textContent = 'Aktualisieren';
+            showLoading(false);
+        }
+    };
+
+    function buildCards(labels, sunHours, temps) {
+        const grid = document.getElementById('ww-grid');
+        grid.innerHTML = '';
+        labels.forEach((lbl, i) => {
+            const sun  = sunHours[i] > 0 ? sunHours[i] + ' Std.' : '—';
+            const temp = temps[i] !== 0  ? temps[i]    + ' °C'   : '—';
+            const card = document.createElement('div');
+            card.className = 'ww-card';
+            card.innerHTML = `
+                <h3>${lbl}</h3>
+                <div class="ww-stat"><span class="ww-val ww-sun">${sun}</span><span class="ww-lbl">Sonne</span></div>
+                <div class="ww-stat"><span class="ww-val ww-temp">${temp}</span><span class="ww-lbl">Max</span></div>`;
+            grid.appendChild(card);
+        });
+    }
+
+    function buildChart(labels, sunHours, temps) {
+        const ctx = document.getElementById('ww-chart').getContext('2d');
+        if (wwChart) wwChart.destroy();
+        wwChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: 'Sonnenschein (Std.)',
+                        data: sunHours,
+                        backgroundColor: 'rgba(217,119,6,0.55)',
+                        borderColor: 'rgba(217,119,6,1)',
+                        borderWidth: 1,
+                        yAxisID: 'yL',
+                        order: 2
+                    },
+                    {
+                        label: 'Max. Temperatur (°C)',
+                        data: temps,
+                        type: 'line',
+                        borderColor: 'rgba(220,38,38,1)',
+                        backgroundColor: 'rgba(220,38,38,0.1)',
+                        borderWidth: 2,
+                        tension: 0.3,
+                        pointRadius: 4,
+                        yAxisID: 'yR',
+                        order: 1
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { position: 'top', labels: { font: { size: 12 }, color: '#6b7280' } },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => (ctx.dataset.label || '') + ': ' + ctx.parsed.y + (ctx.datasetIndex === 0 ? ' Std.' : ' °C')
+                        }
+                    }
+                },
+                scales: {
+                    x:  { ticks: { color: '#6b7280', font: { size: 12 } }, grid: { color: 'rgba(0,0,0,0.05)' } },
+                    yL: { type: 'linear', position: 'left',  beginAtZero: true,  title: { display: true, text: 'Sonnenstunden',   color: '#6b7280', font: { size: 12 } }, ticks: { color: '#6b7280', font: { size: 12 } }, grid: { color: 'rgba(0,0,0,0.05)' } },
+                    yR: { type: 'linear', position: 'right', beginAtZero: false, title: { display: true, text: 'Temperatur (°C)', color: '#6b7280', font: { size: 12 } }, ticks: { color: '#6b7280', font: { size: 12 } }, grid: { drawOnChartArea: false } }
+                }
+            }
+        });
+    }
+
+    // Beim Laden sofort Lustenau abrufen
+    window.addEventListener('load', function () {
+        wwFetch();
+    });
+
+})();
+</script>
+
+</body>
+</html>
